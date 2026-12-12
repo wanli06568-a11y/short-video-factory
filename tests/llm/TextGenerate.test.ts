@@ -215,6 +215,54 @@ describe('TextGenerate configuration and request lifecycle', () => {
     }
   })
 
+  it('runs saved provider tests independently and cancels pending cards on close', async () => {
+    const { wrapper, storeState, findDialogButton } = createHost()
+    const first = createDeferred<unknown>()
+    const second = createDeferred<unknown>()
+    mocks.generateCopywriting.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    try {
+      storeState.saveProviderProfile({
+        id: 'second',
+        name: '',
+        config: { ...validConfig(), modelName: 'second-model' },
+        models: ['second-model'],
+      })
+      findDialogButton('common.buttons.config')!.click()
+      await flushPromises()
+      const rows = document.querySelectorAll('.saved-provider-row')
+      const button = (index: number, label: string) =>
+        rows[index].querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+      expect(rows[1].querySelector('.saved-provider-name')?.textContent).toBe(
+        'features.llm.config.defaultProviderName',
+      )
+      button(0, 'common.buttons.test')!.click()
+      await flushPromises()
+      expect(button(1, 'common.buttons.test')!.disabled).toBe(false)
+      button(1, 'common.buttons.test')!.click()
+      await flushPromises()
+      expect(mocks.generateCopywriting).toHaveBeenCalledTimes(2)
+      expect(button(0, 'features.llm.config.testingProvider')!.disabled).toBe(true)
+      expect(button(1, 'features.llm.config.testingProvider')!.disabled).toBe(true)
+      second.resolve({ text: 'ok', status: 'completed' })
+      await flushPromises()
+      expect(button(1, 'features.llm.config.retestPassed')!.disabled).toBe(false)
+      expect(button(0, 'features.llm.config.testingProvider')!.disabled).toBe(true)
+      const { abortSignal } = mocks.generateCopywriting.mock.calls[0][0]
+      expect(abortSignal.aborted).toBe(false)
+      findDialogButton('features.llm.config.finishProviders')!.click()
+      await flushPromises()
+      expect(abortSignal.aborted).toBe(true)
+      first.resolve({ text: 'late', status: 'completed' })
+      await flushPromises()
+      findDialogButton('common.buttons.config')!.click()
+      await flushPromises()
+      expect(findDialogButton('features.llm.config.retestPassed')).toBeNull()
+    } finally {
+      wrapper.unmount()
+      document.body.innerHTML = ''
+    }
+  })
+
   it('clears card test results when the main configuration dialog closes', async () => {
     const { wrapper, findDialogButton } = createHost()
     mocks.generateCopywriting.mockResolvedValue({ text: 'ok', status: 'completed' })
@@ -405,15 +453,14 @@ describe('TextGenerate configuration and request lifecycle', () => {
     }
   })
 
-  it('keeps the partner preview out of the default provider directory', async () => {
-    vi.stubEnv('VITE_PROVIDER_PARTNER_DEMO', '')
+  it('searches the default provider directory and resets the query when reopened', async () => {
     const { wrapper, findDialogButton, openProviderPicker } = createHost()
     try {
       findDialogButton('common.buttons.config')!.click()
       await flushPromises()
       const panel = await openProviderPicker()
       expect(panel.textContent).toContain('智谱 GLM')
-      expect(panel.textContent).not.toContain('胜算云')
+      expect(panel.textContent).toContain('胜算云')
       const search = (panel: HTMLElement, value: string) => {
         const input = panel.querySelector('input')!
         input.value = value
@@ -431,9 +478,12 @@ describe('TextGenerate configuration and request lifecycle', () => {
       expect(input.value).toBe('')
       await search(reopenedPanel, 'dashscope')
       const options = [...reopenedPanel.querySelectorAll<HTMLElement>('.provider-option')]
-      expect(options.map((option) => option.textContent)).toEqual(['阿里云百炼（通义千问）'])
+      expect(options.map((option) => option.textContent?.trim())).toEqual(['阿里云百炼（通义千问）'])
       options[0].click()
       await flushPromises()
+      expect(findDialogButton('features.llm.config.getApiKey')?.textContent?.trim()).toBe(
+        'features.llm.config.getApiKey',
+      )
       findDialogButton('features.llm.config.advancedConnection')!.click()
       await flushPromises()
       expect(document.body.textContent).toContain(
@@ -441,32 +491,116 @@ describe('TextGenerate configuration and request lifecycle', () => {
       )
     } finally {
       wrapper.unmount()
-      vi.unstubAllEnvs()
       document.body.innerHTML = ''
     }
   })
 
-  it('previews the partner first and uses only the new key for testing and generation', async () => {
-    vi.stubEnv('VITE_PROVIDER_PARTNER_DEMO', 'true')
+  it('applies a verified provider overlay on the next picker visit without rewriting saved profiles', async () => {
+    const pending = createDeferred<import('../../electron/metadata/provider-schema').ProviderOverride>()
+    const getProviderMetadata = vi.fn((refresh?: boolean) =>
+      refresh ? pending.promise : Promise.resolve(null),
+    )
+    vi.stubGlobal('electron', { getProviderMetadata })
+    const original = { ...validConfig(), apiUrl: 'https://api.deepseek.com', modelName: 'saved-model' }
+    const { wrapper, storeState, findDialogButton, openProviderPicker } = createHost(original)
+    try {
+      findDialogButton('common.buttons.config')!.click()
+      await flushPromises()
+      const first = await openProviderPicker()
+      expect(first.textContent).toContain('胜算云')
+
+      pending.resolve({ mode: 'override', versionRange: '*', changes: [
+        { op: 'remove', id: 'shengsuanyun' },
+        { op: 'patch', id: 'deepseek', fields: {
+          apiUrl: 'https://replacement.example.com/v1/',
+          modelChanges: [{ op: 'replace', id: 'deepseek-v4-flash', with: 'new-default' }],
+        } },
+      ] })
+      await flushPromises()
+      expect(first.textContent).toContain('胜算云')
+      findDialogButton('common.buttons.cancel')!.click()
+      await flushPromises()
+
+      const reopened = await openProviderPicker()
+      expect(reopened.textContent).not.toContain('胜算云')
+      const deepseek = [...reopened.querySelectorAll('button')].find(button => button.textContent?.includes('深度求索'))!
+      deepseek.click()
+      await flushPromises()
+      expect(document.body.textContent).toContain('new-default')
+      expect(document.body.textContent).toContain('https://replacement.example.com/v1/chat/completions')
+      expect(storeState.llmConfig).toEqual(original)
+      expect(storeState.providerProfiles[0]?.config).toEqual(original)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('lists the partner first by default and uses only the new key for testing and generation', async () => {
     const original = validConfig()
     original.customHeaders = [{ name: 'X-Provider-Token', value: 'old-secret' }]
     const { wrapper, storeState, findDialogButton, openProviderPicker } = createHost(original)
     mocks.generateCopywriting.mockResolvedValue({ text: '欢迎观看本期视频。', status: 'completed' })
+    const openExternal = vi.fn().mockResolvedValue(undefined)
+    const analyticsTrack = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('electron', { openExternal, analyticsTrack })
     try {
       const choosePartner = async () => {
         const panel = await openProviderPicker()
         const groups = panel.querySelectorAll('.provider-group')
         expect(groups[0].classList.contains('provider-group--partners')).toBe(true)
         expect(groups[1].classList.contains('provider-group--common')).toBe(true)
+        expect(groups[0].querySelector('.provider-group-title')?.textContent).toContain(
+          'features.llm.config.partnerProviders',
+        )
+        expect(groups[0].querySelector('.provider-group-caption')?.textContent).toContain(
+          'features.llm.config.partnerProvidersCaption',
+        )
         const partner = groups[0].querySelector('button')!
         expect(partner.textContent).toContain('胜算云')
+        const offer = partner.querySelector('.provider-offer')
+        expect(offer?.textContent).toContain('features.llm.config.shengsuanOffer')
+        expect(offer?.getAttribute('title')).toBe('features.llm.config.shengsuanOfferDetail')
+        expect(partner.querySelector('img')?.getAttribute('src')).toContain('shengsuanyun.png')
         partner.click()
         await flushPromises()
       }
       findDialogButton('common.buttons.config')!.click()
       await flushPromises()
       await choosePartner()
-      expect(document.body.textContent).toContain('features.llm.config.partnerPreview')
+      expect(analyticsTrack.mock.calls).toEqual([
+        [{ event: 'provider_picker_opened' }],
+        [{ event: 'provider_selected', data: { provider_id: 'shengsuanyun' } }],
+      ])
+      analyticsTrack.mockClear()
+      const registerButton = findDialogButton('features.llm.config.registerProvider')!
+      const keysButton = findDialogButton('features.llm.config.getApiKey')!
+      expect(registerButton.textContent?.trim()).toBe('① features.llm.config.registerProvider')
+      expect(keysButton.textContent?.trim()).toBe('② features.llm.config.getApiKey')
+      expect(
+        registerButton.compareDocumentPosition(keysButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      analyticsTrack.mockRejectedValueOnce(new Error('Analytics unavailable'))
+      registerButton.click()
+      keysButton.click()
+      findDialogButton('features.llm.config.addModel')!.click()
+      await flushPromises()
+      findDialogButton('features.llm.config.providerModels')!.click()
+      expect(analyticsTrack.mock.calls).toEqual(
+        ['registration', 'api_key', 'model_docs'].map((link_type) => [
+          { event: 'provider_link_clicked', data: { provider_id: 'shengsuanyun', link_type } },
+        ]),
+      )
+      expect(openExternal).toHaveBeenNthCalledWith(1, {
+        url: 'https://www.shengsuanyun.com/?from=short-video-factory',
+      })
+      expect(openExternal).toHaveBeenNthCalledWith(2, {
+        url: 'https://console.shengsuanyun.com/user/keys?from=short-video-factory',
+      })
+      expect(openExternal).toHaveBeenNthCalledWith(3, {
+        url: 'https://lean.shengsuanyun.com/apidocs/guides/quick-start',
+      })
       findDialogButton('features.llm.config.advancedConnection')!.click()
       await flushPromises()
       expect(document.body.textContent).toContain(
@@ -511,7 +645,7 @@ describe('TextGenerate configuration and request lifecycle', () => {
       )
     } finally {
       wrapper.unmount()
-      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
       document.body.innerHTML = ''
     }
   })

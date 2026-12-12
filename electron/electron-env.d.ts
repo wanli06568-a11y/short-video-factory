@@ -65,6 +65,10 @@ interface Window {
     edgeTtsSynthesizeToFile: (
       params: import('./tts/types').EdgeTtsSynthesizeToFileParams,
     ) => Promise<import('./tts/types').EdgeTtsSynthesizeToFileResult>
+    selectCoverSource: () => Promise<import('./cover-types').CoverSource | null>
+    exportCover: (
+      input: import('./cover-types').CoverExportInput,
+    ) => Promise<import('./cover-types').CoverExportResult>
     renderVideo: (
       params: import('./ffmpeg/types').RenderVideoParams,
     ) => Promise<import('./ffmpeg/types').ExecuteFFmpegResult>
@@ -75,6 +79,8 @@ interface Window {
     analyticsMarkActive: (durationMs: number) => Promise<void>
     checkForUpdates: () => Promise<import('./updater').UpdateCheckResult>
     getMetadataState: () => Promise<import('./metadata/types').MetadataState>
+    getProviderMetadata: (waitForRefresh?: boolean) => Promise<import('./metadata/provider-schema').ProviderOverride | null>
+    getProviderIcon: (sha256: string) => Promise<string | undefined>
     onMetadataStateChanged: (
       listener: (state: import('./metadata/types').MetadataState) => void,
     ) => () => void

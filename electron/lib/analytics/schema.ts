@@ -145,6 +145,9 @@ const eventKeys: Record<AnalyticsEventName, readonly string[]> = {
     'duration_ms',
     'stop_reason',
   ],
+  provider_picker_opened: [],
+  provider_selected: ['provider_id'],
+  provider_link_clicked: ['provider_id', 'link_type'],
   provider_test_finished: [
     'operation_id',
     'outcome',
@@ -159,6 +162,26 @@ const eventKeys: Record<AnalyticsEventName, readonly string[]> = {
   ],
   update_check_finished: ['outcome', 'has_update', 'trigger', 'duration_ms'],
   media_import_finished: ['outcome', 'media_type', 'count_bucket'],
+  cover_editor_opened: ['cover_session_id', 'cover_entry'],
+  cover_frame_selected: ['cover_session_id', 'cover_entry', 'aspect_ratio'],
+  cover_export_started: [
+    'cover_session_id',
+    'cover_entry',
+    'operation_id',
+    'cover_output',
+    'cover_has_text',
+  ],
+  cover_export_finished: [
+    'cover_session_id',
+    'cover_entry',
+    'operation_id',
+    'cover_output',
+    'cover_has_text',
+    'cover_export_outcome',
+    'cover_failure',
+    'duration_ms',
+  ],
+  cover_editor_closed: ['cover_session_id', 'cover_entry', 'cover_stage', 'cover_has_saved'],
 }
 
 const allowedValues: Record<string, readonly string[]> = {
@@ -195,11 +218,25 @@ const allowedValues: Record<string, readonly string[]> = {
   ],
   outcome: ['success', 'failed', 'cancelled'],
   provider_category: ['openai', 'anthropic', 'compatible', 'custom', 'unknown'],
+  // Only shipped preset IDs and the generic custom entry may leave the app.
+  provider_id: [
+    'shengsuanyun', 'zhipu', 'deepseek', 'dashscope', 'ark', 'moonshot', 'minimax',
+    'stepfun', 'qianfan', 'hunyuan', 'huaweicloud', 'mimo', 'longcat', 'spark',
+    'openai', 'anthropic', 'gemini', 'xai', 'mistral', 'perplexity', 'siliconflow',
+    'modelscope', 'ppio', 'openrouter', 'aihubmix', 'groq', 'together', 'fireworks',
+    'nvidia', 'ollama', 'lmstudio', 'custom', 'remote_other',
+  ],
+  link_type: ['registration', 'api_key', 'model_docs'],
   protocol: ['openai-compatible', 'openai-responses', 'anthropic-messages'],
   text_length_bucket: ['<100', '100–499', '500–999', '1000–1999', '≥2000'],
   stop_reason: ['completed', 'user_cancelled', 'generation_failed', 'unknown'],
   media_type: ['video', 'image', 'audio', 'mixed', 'unknown'],
   count_bucket: ['0', '1', '2–5', '6–20', '21+'],
+  cover_entry: ['render_result', 'local_video'],
+  cover_output: ['image_only', 'image_and_video'],
+  cover_export_outcome: ['success', 'partial', 'failed', 'cancelled'],
+  cover_failure: ['source_missing', 'invalid_image', 'save_failed', 'intro_failed', 'unknown'],
+  cover_stage: ['frame_selection', 'text_editing'],
 }
 
 const booleanKeys = new Set([
@@ -213,6 +250,8 @@ const booleanKeys = new Set([
   'llm_usage_complete',
   'with_captions',
   'has_update',
+  'cover_has_text',
+  'cover_has_saved',
 ])
 
 const numericKeys = new Set([
@@ -235,7 +274,7 @@ const numericKeys = new Set([
   'cancelled_count',
 ])
 
-const freeStringKeys = new Set(['operation_id', 'batch_id'])
+const freeStringKeys = new Set(['operation_id', 'batch_id', 'cover_session_id'])
 
 export function sanitizeAnalyticsData(
   event: AnalyticsEventName,

@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.invoke('edge-tts-synthesize-to-base64', params),
   edgeTtsSynthesizeToFile: (params: EdgeTtsSynthesizeToFileParams) =>
     ipcRenderer.invoke('edge-tts-synthesize-to-file', params),
+  selectCoverSource: () => ipcRenderer.invoke('cover-select-source'),
+  exportCover: (input: import('./cover-types').CoverExportInput) =>
+    ipcRenderer.invoke('cover-export', input),
   renderVideo: (params: RenderVideoParams) => ipcRenderer.invoke('render-video', params),
   analyticsTrack: (params: AnalyticsTrackParams) => ipcRenderer.invoke('analytics-track', params),
   analyticsSetContext: (params: AnalyticsContextParams) =>
@@ -81,6 +84,8 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.invoke('analytics-mark-active', durationMs),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   getMetadataState: () => ipcRenderer.invoke('metadata-get-state'),
+  getProviderMetadata: (waitForRefresh = false) => ipcRenderer.invoke('provider-metadata-get', waitForRefresh),
+  getProviderIcon: (sha256: string) => ipcRenderer.invoke('provider-metadata-icon', sha256),
   onMetadataStateChanged: (listener: (state: import('./metadata/types').MetadataState) => void) => {
     const handler = (
       _event: Electron.IpcRendererEvent,

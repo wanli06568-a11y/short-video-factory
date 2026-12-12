@@ -13,6 +13,7 @@ import {
 } from './tts'
 import type { EdgeTtsSynthesizeToFileParams } from './tts/types'
 import { renderVideo } from './ffmpeg'
+import { grantCoverSource, registerCoverIpc } from './cover-ipc'
 import {
   isTrustedAnalyticsSender,
   markAnalyticsActive,
@@ -24,7 +25,7 @@ import { AppLogLevel, writeRendererLog } from './logger'
 import { logGeneration, redactDiagnosticText } from '../src/lib/generation-diagnostics'
 import { checkForUpdates } from './updater'
 import { setupEffectRendererFrameWriter } from './effect-engine/export-task-manager'
-import { getMetadataState } from './metadata/runtime'
+import { getMetadataState, getProviderMetadataService } from './metadata/runtime'
 import { validateExternalHttpsUrl } from './lib/external-url'
 import { openDirectory } from './lib/open-directory'
 import { registerLlmProxyIpc } from './llm-proxy'
@@ -102,6 +103,7 @@ function isTrustedMainWindow(event: IpcMainInvokeEvent) {
 
 export default function initIPC() {
   registerLlmProxyIpc(isTrustedMainWindow)
+  registerCoverIpc(isTrustedMainWindow)
   ipcMain.handle('proxy-get-settings', (event) => {
     if (!isTrustedMainWindow(event)) throw new Error('Untrusted proxy IPC sender.')
     return getProxySettings()
@@ -240,7 +242,7 @@ export default function initIPC() {
     return shell.openExternal(validateExternalHttpsUrl(params?.url))
   })
 
-  ipcMain.handle('metadata-get-state', (event) => {
+  const assertMetadataSender = (event: Electron.IpcMainInvokeEvent) => {
     const frame = event.senderFrame
     if (!frame || frame !== event.sender.mainFrame) {
       throw new Error('Metadata state is only available to the main application frame.')
@@ -252,7 +254,19 @@ export default function initIPC() {
     } else if (frameUrl.protocol !== 'file:') {
       throw new Error('Untrusted metadata IPC sender.')
     }
+  }
+  ipcMain.handle('metadata-get-state', (event) => {
+    assertMetadataSender(event)
     return getMetadataState()
+  })
+  ipcMain.handle('provider-metadata-get', (event, waitForRefresh: unknown) => {
+    assertMetadataSender(event)
+    return getProviderMetadataService().getCatalog(waitForRefresh === true)
+  })
+  ipcMain.handle('provider-metadata-icon', (event, sha256: unknown) => {
+    assertMetadataSender(event)
+    if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) return undefined
+    return getProviderMetadataService().getIcon(sha256)
   })
 
   ipcMain.handle('export-diagnostics', (event) => {
@@ -391,7 +405,16 @@ export default function initIPC() {
               ? 'warn'
               : 'info',
         )
-        return result
+        const coverSource =
+          result.code === 0 &&
+          result.outputPath &&
+          params.offerCover === true &&
+          !controller.signal.aborted &&
+          !_event.sender.isDestroyed() &&
+          isTrustedMainWindow(_event)
+            ? grantCoverSource(_event.sender, path.resolve(result.outputPath))
+            : undefined
+        return coverSource ? { ...result, coverSource } : result
       })
       .catch((error) => {
         logGeneration(

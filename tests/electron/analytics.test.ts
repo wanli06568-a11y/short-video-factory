@@ -35,11 +35,69 @@ describe('analytics event schema', () => {
     })
   })
 
+  it('keeps only cover funnel metadata and excludes file contents and private paths', () => {
+    const approved = {
+      cover_session_id: '6854a4ce-b513-4886-9270-f2449c8e2e3e',
+      operation_id: '5046fff8-e195-4bba-af6a-a8725e8ee9ca',
+      cover_entry: 'local_video',
+      cover_output: 'image_and_video',
+      cover_has_text: true,
+      cover_export_outcome: 'partial',
+      cover_failure: 'intro_failed',
+      duration_ms: 1024,
+    }
+    expect(isAnalyticsEventName('cover_export_finished')).toBe(true)
+    expect(
+      sanitizeAnalyticsData('cover_export_finished', {
+        ...approved,
+        source_id: 'user-specific token',
+        text: 'private caption',
+        path: '/private/render.mp4',
+        jpeg: 'data:image/jpeg',
+        error: 'Could not open /private/render.mp4',
+      }),
+    ).toEqual(approved)
+    expect(
+      sanitizeAnalyticsData('cover_export_finished', {
+        cover_session_id: '/private/render.mp4',
+        cover_entry: 'another source',
+        cover_failure: 'Error: /some/path',
+        cover_output: 'private-file.jpg',
+        cover_export_outcome: 'private text',
+      }),
+    ).toEqual({})
+  })
+
   it('does not accept attributes not defined for that event', () => {
     expect(
       sanitizeAnalyticsData('app_ready', {
         operation_id: 'c2c5b9e6-32fb-4c2b-9495-9a0194630d5d',
         duration_ms: 100,
+      }),
+    ).toEqual({})
+  })
+
+  it('allows only preset IDs and fixed link types in provider events', () => {
+    for (const event of ['provider_picker_opened', 'provider_selected', 'provider_link_clicked']) {
+      expect(isAnalyticsEventName(event)).toBe(true)
+    }
+    expect(sanitizeAnalyticsData('provider_selected', { provider_id: 'custom' })).toEqual({
+      provider_id: 'custom',
+    })
+    expect(
+      sanitizeAnalyticsData('provider_link_clicked', {
+        provider_id: 'shengsuanyun',
+        link_type: 'api_key',
+        api_key: 'private secret',
+        url: 'https://example.com/private',
+        query: 'private text',
+        profile_name: 'private profile',
+      }),
+    ).toEqual({ provider_id: 'shengsuanyun', link_type: 'api_key' })
+    expect(
+      sanitizeAnalyticsData('provider_link_clicked', {
+        provider_id: 'https://example.com/private',
+        link_type: 'unrecognized',
       }),
     ).toEqual({})
   })

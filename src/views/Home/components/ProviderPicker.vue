@@ -22,7 +22,10 @@
         :class="['provider-group', `provider-group--${group.id}`]"
       >
         <div v-if="group.title" class="provider-label provider-group-title">
-          {{ group.title }}
+          <span>{{ group.title }}</span>
+          <span v-if="group.id === 'partners'" class="provider-group-caption">
+            {{ t('features.llm.config.partnerProvidersCaption') }}
+          </span>
         </div>
         <div class="provider-grid">
           <button
@@ -32,7 +35,20 @@
             class="provider-option"
             @click="emit('select', item.id)"
           >
-            <span>{{ item.title }}</span>
+            <span class="provider-brand">
+              <ProviderIcon v-if="item.iconUrl || item.remoteIcon" :fallback="item.iconUrl" :hash="item.remoteIcon" />
+              <span>
+                 <span class="provider-name">
+                   <span>{{ item.title }}</span>
+                  <span v-if="item.offer" class="provider-offer" :title="item.offer.detail">
+                    {{ item.offer.label }}
+                   </span>
+                 </span>
+                <small v-if="item.description" class="provider-description">
+                  {{ item.description }}
+                </small>
+              </span>
+            </span>
             <v-icon icon="mdi-chevron-right" size="16" />
           </button>
         </div>
@@ -45,6 +61,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useTranslation } from 'i18next-vue'
 import type { ProviderPreset } from '@/lib/llm/provider-presets'
+import ProviderIcon from './ProviderIcon.vue'
 
 const props = defineProps<{
   groups: { partners: readonly ProviderPreset[]; common: readonly ProviderPreset[] }
@@ -73,6 +90,14 @@ const groups = computed(() => {
   const toItem = (preset: ProviderPreset) => ({
     id: preset.id,
     title: (preferChinese && preset.nameZh) || preset.name,
+    iconUrl: preset.iconUrl,
+    remoteIcon: preset.remoteIcon?.sha256,
+    description: preset.localizedDescription?.[preferChinese ? 'zh' : 'en'] ??
+      (preset.descriptionKey ? t(preset.descriptionKey) : undefined),
+    offer: preset.localizedOffer ? {
+      label: preset.localizedOffer[preferChinese ? 'zh' : 'en'],
+      detail: preset.localizedOffer[preferChinese ? 'detailZh' : 'detailEn'],
+    } : preset.offer ? { label: t(preset.offer.labelKey), detail: t(preset.offer.detailKey) } : undefined,
     searchText: [preset.id, preset.name, preset.nameZh, preset.aliases].join(' '),
   })
   const custom = t('features.llm.config.customProvider')
@@ -87,7 +112,20 @@ const groups = computed(() => {
       title: t('features.llm.config.commonProviders'),
       items: props.groups.common.map(toItem),
     },
-    { id: 'custom', items: [{ id: 'custom', title: custom, searchText: custom }] },
+    {
+      id: 'custom',
+      items: [
+        {
+          id: 'custom',
+          title: custom,
+          searchText: custom,
+          iconUrl: undefined,
+          remoteIcon: undefined,
+          description: undefined,
+          offer: undefined,
+        },
+      ],
+    },
   ]
 })
 const visibleGroups = computed(() => {
@@ -160,21 +198,35 @@ const visibleGroups = computed(() => {
   margin-top: 8px;
 }
 .provider-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   padding: 4px 8px;
   font-weight: 600;
+}
+.provider-group--partners .provider-group-title {
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 0.875rem;
+}
+.provider-group-caption {
+  color: rgba(var(--v-theme-on-surface), 0.65);
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 .provider-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px;
 }
-.provider-group--partners .provider-grid,
 .provider-group--custom .provider-grid {
   grid-template-columns: minmax(0, 1fr);
 }
 .provider-group--partners .provider-option {
-  color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.08);
+  min-height: 48px;
+}
+.provider-group--partners + .provider-group {
+  margin-top: 16px;
 }
 .provider-option {
   justify-content: space-between;
@@ -185,6 +237,31 @@ const visibleGroups = computed(() => {
 }
 .provider-option:hover {
   background: rgba(var(--v-theme-primary), 0.14);
+}
+.provider-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.provider-description {
+  display: block;
+  font-size: 0.75rem;
+  color: rgba(var(--v-theme-on-surface), 0.75);
+}
+.provider-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+.provider-offer {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
+  font-size: 0.6875rem;
+  white-space: nowrap;
 }
 .provider-group--custom:not(:first-child) {
   padding-top: 6px;
